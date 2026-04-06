@@ -1,0 +1,191 @@
+@page "/admin/fields/{TableId:int}"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.TableService TableService
+@inject BlazorERP.Services.SessionService Session
+@rendermode InteractiveServer
+
+<PageTitle>إدارة الحقول</PageTitle>
+
+@if (!Session.IsAuthenticated || !Session.IsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="bi bi-shield-exclamation me-1"></i>غير مصرح لك بالوصول لهذه الصفحة
+    </div>
+}
+else if (_table == null)
+{
+    <div class="alert alert-warning">الجدول غير موجود</div>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3>
+            <i class="bi bi-list-columns me-2"></i>حقول جدول: @_table.DisplayName
+        </h3>
+        <a href="/admin/tables" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-right me-1"></i>رجوع للجداول
+        </a>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @_messageType alert-dismissible fade show">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <!-- Add Field Form -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-info text-white">
+            <i class="bi bi-plus-circle me-1"></i>إضافة حقل جديد
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">اسم الحقل (إنجليزي)</label>
+                    <input @bind="_newField.FieldName" class="form-control" placeholder="e.g. CompanyName" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">اسم العرض (عربي)</label>
+                    <input @bind="_newField.DisplayName" class="form-control" placeholder="e.g. اسم الشركة" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">النوع</label>
+                    <select @bind="_newField.FieldType" class="form-select">
+                        <option value="string">نص (string)</option>
+                        <option value="int">رقم صحيح (int)</option>
+                        <option value="decimal">رقم عشري (decimal)</option>
+                        <option value="date">تاريخ (date)</option>
+                        <option value="datetime">تاريخ ووقت (datetime)</option>
+                        <option value="bool">منطقي (bool)</option>
+                        <option value="lookup">مرجع (lookup)</option>
+                    </select>
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label">الطول</label>
+                    <input @bind="_newField.MaxLength" type="number" class="form-control" />
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label">مطلوب</label>
+                    <div class="form-check form-switch mt-2">
+                        <input @bind="_newField.IsRequired" type="checkbox" class="form-check-input" />
+                    </div>
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label">الترتيب</label>
+                    <input @bind="_newField.DisplayOrder" type="number" class="form-control" />
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button class="btn btn-info text-white" @onclick="AddField">
+                        <i class="bi bi-plus"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fields List -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>#</th>
+                        <th>اسم الحقل</th>
+                        <th>اسم العرض</th>
+                        <th>النوع</th>
+                        <th>الطول</th>
+                        <th>مطلوب</th>
+                        <th>مرئي</th>
+                        <th>قابل للتعديل</th>
+                        <th>الترتيب</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var field in _fields)
+                    {
+                        <tr>
+                            <td>@field.FieldId</td>
+                            <td><code>@field.FieldName</code></td>
+                            <td>@field.DisplayName</td>
+                            <td>
+                                <span class="badge bg-secondary">@field.FieldType</span>
+                            </td>
+                            <td>@field.MaxLength</td>
+                            <td>
+                                @if (field.IsRequired)
+                                {
+                                    <i class="bi bi-check-circle text-success"></i>
+                                }
+                            </td>
+                            <td>
+                                @if (field.IsVisible)
+                                {
+                                    <i class="bi bi-check-circle text-success"></i>
+                                }
+                            </td>
+                            <td>
+                                @if (field.IsEditable)
+                                {
+                                    <i class="bi bi-check-circle text-success"></i>
+                                }
+                            </td>
+                            <td>@field.DisplayOrder</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int TableId { get; set; }
+
+    private BlazorERP.Models.TableDefinition? _table;
+    private List<BlazorERP.Models.FieldDefinition> _fields = new();
+    private BlazorERP.Models.FieldDefinition _newField = new() { FieldType = "string", DisplayOrder = 1 };
+    private string? _message;
+    private string _messageType = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _table = await TableService.GetTableByIdAsync(TableId);
+        if (_table != null)
+        {
+            _fields = await TableService.GetFieldsAsync(TableId);
+            _newField.DisplayOrder = _fields.Count + 1;
+        }
+    }
+
+    private async Task AddField()
+    {
+        if (string.IsNullOrWhiteSpace(_newField.FieldName) || string.IsNullOrWhiteSpace(_newField.DisplayName))
+        {
+            _message = "يرجى إدخال اسم الحقل واسم العرض";
+            _messageType = "alert-danger";
+            return;
+        }
+
+        try
+        {
+            _newField.TableId = TableId;
+            await TableService.CreateFieldAsync(_newField);
+            _message = "تم إضافة الحقل بنجاح";
+            _messageType = "alert-success";
+            _newField = new BlazorERP.Models.FieldDefinition { FieldType = "string" };
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+}

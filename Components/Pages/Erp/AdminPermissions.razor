@@ -1,0 +1,153 @@
+@page "/admin/permissions"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.PermissionService PermissionService
+@inject BlazorERP.Services.TableService TableService
+@inject BlazorERP.Services.SessionService Session
+@rendermode InteractiveServer
+
+<PageTitle>إدارة الصلاحيات</PageTitle>
+
+@if (!Session.IsAuthenticated || !Session.IsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="bi bi-shield-exclamation me-1"></i>غير مصرح لك بالوصول لهذه الصفحة
+    </div>
+}
+else
+{
+    <h3 class="mb-4"><i class="bi bi-shield-lock me-2"></i>إدارة الصلاحيات</h3>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @_messageType alert-dismissible fade show">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <!-- Role Selector -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">اختر الدور</label>
+                    <select class="form-select" value="@_selectedRoleId" @onchange="OnRoleChanged">
+                        <option value="0">-- اختر دور --</option>
+                        @foreach (var role in _roles)
+                        {
+                            <option value="@role.RoleId">@role.RoleName - @role.Description</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (_selectedRoleId > 0)
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-dark text-white">
+                <i class="bi bi-key me-1"></i>صلاحيات الدور: @_roles.FirstOrDefault(r => r.RoleId == _selectedRoleId)?.RoleName
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-hover mb-0">
+                    <thead class="table-secondary">
+                        <tr>
+                            <th>الجدول</th>
+                            <th class="text-center">عرض</th>
+                            <th class="text-center">إضافة</th>
+                            <th class="text-center">تعديل</th>
+                            <th class="text-center">حذف</th>
+                            <th class="text-center">حفظ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var perm in _permissions)
+                        {
+                            <tr>
+                                <td>
+                                    <i class="bi bi-table me-1"></i>
+                                    @perm.TableDisplayName
+                                    <small class="text-muted">(@perm.TableName)</small>
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" @bind="perm.CanView" />
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" @bind="perm.CanCreate" />
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" @bind="perm.CanEdit" />
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" @bind="perm.CanDelete" />
+                                </td>
+                                <td class="text-center">
+                                    <button class="btn btn-sm btn-outline-success" @onclick="() => SavePermission(perm)">
+                                        <i class="bi bi-check"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<BlazorERP.Models.Role> _roles = new();
+    private List<BlazorERP.Models.Permission> _permissions = new();
+    private int _selectedRoleId;
+    private string? _message;
+    private string _messageType = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _roles = await PermissionService.GetRolesAsync();
+    }
+
+    private async Task OnRoleChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var roleId))
+        {
+            _selectedRoleId = roleId;
+            if (roleId > 0)
+            {
+                _permissions = await PermissionService.GetRolePermissionsAsync(roleId);
+
+                // Add missing tables
+                var tables = await TableService.GetAllTablesAsync();
+                foreach (var table in tables)
+                {
+                    if (!_permissions.Any(p => p.TableId == table.TableId))
+                    {
+                        _permissions.Add(new BlazorERP.Models.Permission
+                        {
+                            RoleId = roleId,
+                            TableId = table.TableId,
+                            TableName = table.TableName,
+                            TableDisplayName = table.DisplayName
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    private async Task SavePermission(BlazorERP.Models.Permission perm)
+    {
+        try
+        {
+            await PermissionService.SavePermissionAsync(perm.RoleId, perm.TableId, perm.CanView, perm.CanCreate, perm.CanEdit, perm.CanDelete);
+            _message = $"تم حفظ صلاحيات '{perm.TableDisplayName}' بنجاح";
+            _messageType = "alert-success";
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+}
