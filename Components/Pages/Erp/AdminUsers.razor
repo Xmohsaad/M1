@@ -1,0 +1,152 @@
+@page "/admin/users"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.AuthService AuthService
+@inject BlazorERP.Services.PermissionService PermissionService
+@inject BlazorERP.Services.SessionService Session
+@rendermode InteractiveServer
+
+<PageTitle>إدارة المستخدمين</PageTitle>
+
+@if (!Session.IsAuthenticated || !Session.IsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="bi bi-shield-exclamation me-1"></i>غير مصرح لك بالوصول لهذه الصفحة
+    </div>
+}
+else
+{
+    <h3 class="mb-4"><i class="bi bi-person-gear me-2"></i>إدارة المستخدمين</h3>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @_messageType alert-dismissible fade show">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <!-- Add User Form -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-success text-white">
+            <i class="bi bi-person-plus me-1"></i>إضافة مستخدم جديد
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">اسم المستخدم</label>
+                    <input @bind="_newUsername" class="form-control" placeholder="username" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">كلمة المرور</label>
+                    <input @bind="_newPassword" type="password" class="form-control" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">الاسم الكامل</label>
+                    <input @bind="_newFullName" class="form-control" placeholder="الاسم الكامل" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">البريد الإلكتروني</label>
+                    <input @bind="_newEmail" type="email" class="form-control" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">الدور</label>
+                    <select @bind="_newRoleId" class="form-select">
+                        @foreach (var role in _roles)
+                        {
+                            <option value="@role.RoleId">@role.RoleName</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button class="btn btn-success" @onclick="CreateUser">
+                        <i class="bi bi-plus"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Users List -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>#</th>
+                        <th>اسم المستخدم</th>
+                        <th>الاسم الكامل</th>
+                        <th>البريد الإلكتروني</th>
+                        <th>الحالة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in _users)
+                    {
+                        <tr>
+                            <td>@user.UserId</td>
+                            <td><code>@user.Username</code></td>
+                            <td>@user.FullName</td>
+                            <td>@user.Email</td>
+                            <td>
+                                @if (user.IsActive)
+                                {
+                                    <span class="badge bg-success">نشط</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">غير نشط</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BlazorERP.Models.AppUser> _users = new();
+    private List<BlazorERP.Models.Role> _roles = new();
+    private string _newUsername = string.Empty;
+    private string _newPassword = string.Empty;
+    private string _newFullName = string.Empty;
+    private string _newEmail = string.Empty;
+    private int _newRoleId = 2;
+    private string? _message;
+    private string _messageType = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _users = await AuthService.GetAllUsersAsync();
+        _roles = await PermissionService.GetRolesAsync();
+        if (_roles.Count > 0) _newRoleId = _roles[0].RoleId;
+    }
+
+    private async Task CreateUser()
+    {
+        if (string.IsNullOrWhiteSpace(_newUsername) || string.IsNullOrWhiteSpace(_newPassword) || string.IsNullOrWhiteSpace(_newFullName))
+        {
+            _message = "يرجى إدخال جميع الحقول المطلوبة";
+            _messageType = "alert-danger";
+            return;
+        }
+
+        try
+        {
+            await AuthService.CreateUserAsync(_newUsername, _newPassword, _newFullName, _newEmail, _newRoleId);
+            _message = "تم إنشاء المستخدم بنجاح";
+            _messageType = "alert-success";
+            _newUsername = string.Empty;
+            _newPassword = string.Empty;
+            _newFullName = string.Empty;
+            _newEmail = string.Empty;
+            _users = await AuthService.GetAllUsersAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+}

@@ -1,0 +1,165 @@
+@page "/admin/tables"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.TableService TableService
+@inject BlazorERP.Services.SessionService Session
+@rendermode InteractiveServer
+
+<PageTitle>إدارة الجداول</PageTitle>
+
+@if (!Session.IsAuthenticated || !Session.IsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="bi bi-shield-exclamation me-1"></i>غير مصرح لك بالوصول لهذه الصفحة
+    </div>
+}
+else
+{
+    <h3 class="mb-4"><i class="bi bi-table me-2"></i>إدارة الجداول</h3>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @_messageType alert-dismissible fade show">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-plus-circle me-1"></i>إضافة جدول جديد</span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">اسم الجدول (إنجليزي)</label>
+                    <input @bind="_newTableName" class="form-control" placeholder="e.g. Invoices" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">اسم العرض (عربي)</label>
+                    <input @bind="_newDisplayName" class="form-control" placeholder="e.g. الفواتير" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">أيقونة Bootstrap</label>
+                    <input @bind="_newIconCss" class="form-control" placeholder="e.g. bi-receipt" />
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button class="btn btn-primary" @onclick="CreateTable">
+                        <i class="bi bi-plus"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>#</th>
+                        <th>اسم الجدول</th>
+                        <th>اسم العرض</th>
+                        <th>الأيقونة</th>
+                        <th>عدد الحقول</th>
+                        <th>الإجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var table in _tables)
+                    {
+                        <tr>
+                            <td>@table.TableId</td>
+                            <td><code>@table.TableName</code></td>
+                            <td>@table.DisplayName</td>
+                            <td><i class="bi @table.IconCss"></i> @table.IconCss</td>
+                            <td>
+                                @(_fieldCounts.GetValueOrDefault(table.TableId, 0))
+                            </td>
+                            <td>
+                                <div class="btn-group btn-group-sm">
+                                    <a href="/table/@table.TableId" class="btn btn-outline-primary" title="عرض البيانات">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                    <a href="/admin/fields/@table.TableId" class="btn btn-outline-info" title="إدارة الحقول">
+                                        <i class="bi bi-list-columns"></i>
+                                    </a>
+                                    <button class="btn btn-outline-danger" @onclick="() => DeleteTable(table.TableId)" title="حذف">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<BlazorERP.Models.TableDefinition> _tables = new();
+    private Dictionary<int, int> _fieldCounts = new();
+    private string _newTableName = string.Empty;
+    private string _newDisplayName = string.Empty;
+    private string _newIconCss = string.Empty;
+    private string? _message;
+    private string _messageType = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTablesAsync();
+    }
+
+    private async Task LoadTablesAsync()
+    {
+        _tables = await TableService.GetAllTablesAsync();
+        _fieldCounts.Clear();
+        foreach (var table in _tables)
+        {
+            var fields = await TableService.GetFieldsAsync(table.TableId);
+            _fieldCounts[table.TableId] = fields.Count;
+        }
+    }
+
+    private async Task CreateTable()
+    {
+        if (string.IsNullOrWhiteSpace(_newTableName) || string.IsNullOrWhiteSpace(_newDisplayName))
+        {
+            _message = "يرجى إدخال اسم الجدول واسم العرض";
+            _messageType = "alert-danger";
+            return;
+        }
+
+        try
+        {
+            await TableService.CreateTableAsync(_newTableName, _newDisplayName, _newIconCss);
+            _message = "تم إنشاء الجدول بنجاح";
+            _messageType = "alert-success";
+            _newTableName = string.Empty;
+            _newDisplayName = string.Empty;
+            _newIconCss = string.Empty;
+            await LoadTablesAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+
+    private async Task DeleteTable(int tableId)
+    {
+        try
+        {
+            await TableService.SoftDeleteTableAsync(tableId);
+            _message = "تم حذف الجدول بنجاح";
+            _messageType = "alert-success";
+            await LoadTablesAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+}

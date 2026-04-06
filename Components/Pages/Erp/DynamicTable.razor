@@ -1,0 +1,394 @@
+@page "/table/{TableId:int}"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.TableService TableService
+@inject BlazorERP.Services.CrudService CrudService
+@inject BlazorERP.Services.PermissionService PermissionService
+@inject BlazorERP.Services.SessionService Session
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+
+<PageTitle>@(_table?.DisplayName ?? "جاري التحميل...")</PageTitle>
+
+@if (!Session.IsAuthenticated)
+{
+    <p>يرجى تسجيل الدخول أولاً</p>
+}
+else if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2 text-muted">جاري تحميل البيانات...</p>
+    </div>
+}
+else if (_table == null)
+{
+    <div class="alert alert-warning">
+        <i class="bi bi-exclamation-triangle me-1"></i>الجدول غير موجود
+    </div>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3>
+            <i class="bi @_table.IconCss me-2"></i>@_table.DisplayName
+        </h3>
+        @if (_permission?.CanCreate == true)
+        {
+            <button class="btn btn-primary" @onclick="ShowCreateForm">
+                <i class="bi bi-plus-circle me-1"></i>إضافة جديد
+            </button>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert @(_messageType) alert-dismissible fade show" role="alert">
+            @_message
+            <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+        </div>
+    }
+
+    <!-- Dynamic Grid -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th style="width: 60px;">#</th>
+                            @foreach (var field in _visibleFields)
+                            {
+                                <th>@field.DisplayName</th>
+                            }
+                            <th style="width: 100px;">الإجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_records.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="@(_visibleFields.Count + 2)" class="text-center text-muted py-4">
+                                    <i class="bi bi-inbox display-6 d-block mb-2"></i>
+                                    لا توجد بيانات
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var record in _records)
+                            {
+                                <tr>
+                                    <td class="text-muted">@record.DataId</td>
+                                    @foreach (var field in _visibleFields)
+                                    {
+                                        <td>
+                                            @if (field.FieldType == "lookup" && field.LookupTableId.HasValue)
+                                            {
+                                                @GetLookupDisplay(field, record)
+                                            }
+                                            else
+                                            {
+                                                @(record.Values.GetValueOrDefault(field.FieldName, ""))
+                                            }
+                                        </td>
+                                    }
+                                    <td>
+                                        <div class="btn-group btn-group-sm">
+                                            @if (_permission?.CanEdit == true)
+                                            {
+                                                <button class="btn btn-outline-primary" @onclick="() => ShowEditForm(record)" title="تعديل">
+                                                    <i class="bi bi-pencil"></i>
+                                                </button>
+                                            }
+                                            @if (_permission?.CanDelete == true)
+                                            {
+                                                <button class="btn btn-outline-danger" @onclick="() => DeleteRecord(record.DataId)" title="حذف">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer text-muted small">
+            إجمالي السجلات: @_records.Count
+        </div>
+    </div>
+
+    <!-- Dynamic Form Modal -->
+    @if (_showForm)
+    {
+        <div class="modal show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            <i class="bi @(_isEditing ? "bi-pencil" : "bi-plus-circle") me-2"></i>
+                            @(_isEditing ? "تعديل" : "إضافة جديد") - @_table.DisplayName
+                        </h5>
+                        <button type="button" class="btn-close" @onclick="CloseForm"></button>
+                    </div>
+                    <div class="modal-body">
+                        @foreach (var field in _editableFields)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">
+                                    @field.DisplayName
+                                    @if (field.IsRequired)
+                                    {
+                                        <span class="text-danger">*</span>
+                                    }
+                                </label>
+
+                                @if (field.FieldType == "lookup" && field.LookupTableId.HasValue)
+                                {
+                                    <select class="form-select"
+                                            value="@GetFormValue(field.FieldName)"
+                                            @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())">
+                                        <option value="">-- اختر --</option>
+                                        @if (_lookupCache.ContainsKey(field.FieldId))
+                                        {
+                                            @foreach (var item in _lookupCache[field.FieldId])
+                                            {
+                                                <option value="@item.DataId">@item.DisplayValue</option>
+                                            }
+                                        }
+                                    </select>
+                                }
+                                else if (field.FieldType == "bool")
+                                {
+                                    <div class="form-check form-switch">
+                                        <input type="checkbox" class="form-check-input"
+                                               checked="@(GetFormValue(field.FieldName) == "true")"
+                                               @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString()?.ToLower())" />
+                                    </div>
+                                }
+                                else if (field.FieldType == "date")
+                                {
+                                    <input type="date" class="form-control"
+                                           value="@GetFormValue(field.FieldName)"
+                                           @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())" />
+                                }
+                                else if (field.FieldType == "datetime")
+                                {
+                                    <input type="datetime-local" class="form-control"
+                                           value="@GetFormValue(field.FieldName)"
+                                           @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())" />
+                                }
+                                else if (field.FieldType == "int")
+                                {
+                                    <input type="number" class="form-control"
+                                           value="@GetFormValue(field.FieldName)"
+                                           @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())" />
+                                }
+                                else if (field.FieldType == "decimal")
+                                {
+                                    <input type="number" step="0.01" class="form-control"
+                                           value="@GetFormValue(field.FieldName)"
+                                           @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())" />
+                                }
+                                else if (field.MaxLength > 500)
+                                {
+                                    <textarea class="form-control" rows="3"
+                                              @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())">@GetFormValue(field.FieldName)</textarea>
+                                }
+                                else
+                                {
+                                    <input type="text" class="form-control"
+                                           maxlength="@(field.MaxLength ?? 500)"
+                                           value="@GetFormValue(field.FieldName)"
+                                           @onchange="e => SetFormValue(field.FieldName, e.Value?.ToString())" />
+                                }
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseForm">
+                            <i class="bi bi-x-circle me-1"></i>إلغاء
+                        </button>
+                        <button class="btn btn-primary" @onclick="SaveRecord" disabled="@_saving">
+                            @if (_saving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <i class="bi bi-check-circle me-1"></i>حفظ
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int TableId { get; set; }
+
+    private BlazorERP.Models.TableDefinition? _table;
+    private List<BlazorERP.Models.FieldDefinition> _fields = new();
+    private List<BlazorERP.Models.FieldDefinition> _visibleFields = new();
+    private List<BlazorERP.Models.FieldDefinition> _editableFields = new();
+    private List<BlazorERP.Models.DataRecord> _records = new();
+    private BlazorERP.Models.Permission? _permission;
+    private Dictionary<int, List<BlazorERP.Models.LookupItem>> _lookupCache = new();
+
+    private bool _loading = true;
+    private bool _showForm;
+    private bool _isEditing;
+    private bool _saving;
+    private long _editingDataId;
+    private Dictionary<string, string?> _formValues = new();
+    private string? _message;
+    private string _messageType = "alert-success";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _loading = true;
+        try
+        {
+            _table = await TableService.GetTableByIdAsync(TableId);
+            if (_table == null) return;
+
+            _fields = await TableService.GetFieldsAsync(TableId);
+            _visibleFields = _fields.Where(f => f.IsVisible).ToList();
+            _editableFields = _fields.Where(f => f.IsEditable).ToList();
+
+            if (Session.CurrentUser != null)
+            {
+                _permission = await PermissionService.GetUserPermissionAsync(Session.CurrentUser.UserId, TableId);
+            }
+
+            if (_permission?.CanView == true)
+            {
+                _records = await CrudService.GetAllAsync(TableId);
+            }
+
+            // Pre-load lookups
+            foreach (var field in _fields.Where(f => f.FieldType == "lookup" && f.LookupTableId.HasValue))
+            {
+                var items = await CrudService.GetLookupItemsAsync(field.LookupTableId!.Value, field.LookupDisplayField ?? "Name");
+                _lookupCache[field.FieldId] = items;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private string GetLookupDisplay(BlazorERP.Models.FieldDefinition field, BlazorERP.Models.DataRecord record)
+    {
+        var val = record.Values.GetValueOrDefault(field.FieldName, "");
+        if (string.IsNullOrEmpty(val) || !_lookupCache.ContainsKey(field.FieldId)) return val ?? "";
+        if (long.TryParse(val, out var id))
+        {
+            return _lookupCache[field.FieldId].FirstOrDefault(l => l.DataId == id)?.DisplayValue ?? val;
+        }
+        return val;
+    }
+
+    private void ShowCreateForm()
+    {
+        _isEditing = false;
+        _editingDataId = 0;
+        _formValues = new Dictionary<string, string?>();
+        foreach (var field in _editableFields)
+        {
+            _formValues[field.FieldName] = field.DefaultValue;
+        }
+        _showForm = true;
+    }
+
+    private void ShowEditForm(BlazorERP.Models.DataRecord record)
+    {
+        _isEditing = true;
+        _editingDataId = record.DataId;
+        _formValues = new Dictionary<string, string?>(record.Values);
+        _showForm = true;
+    }
+
+    private void CloseForm()
+    {
+        _showForm = false;
+    }
+
+    private string GetFormValue(string fieldName)
+    {
+        return _formValues.GetValueOrDefault(fieldName, "") ?? "";
+    }
+
+    private void SetFormValue(string fieldName, string? value)
+    {
+        _formValues[fieldName] = value;
+    }
+
+    private async Task SaveRecord()
+    {
+        _saving = true;
+        try
+        {
+            // Validate required fields
+            foreach (var field in _editableFields.Where(f => f.IsRequired))
+            {
+                if (string.IsNullOrWhiteSpace(_formValues.GetValueOrDefault(field.FieldName)))
+                {
+                    _message = $"الحقل '{field.DisplayName}' مطلوب";
+                    _messageType = "alert-danger";
+                    return;
+                }
+            }
+
+            var userId = Session.CurrentUser?.UserId;
+
+            if (_isEditing)
+            {
+                await CrudService.UpdateAsync(TableId, _editingDataId, _formValues, userId);
+                _message = "تم تحديث السجل بنجاح";
+            }
+            else
+            {
+                await CrudService.InsertAsync(TableId, _formValues, userId);
+                _message = "تم إضافة السجل بنجاح";
+            }
+
+            _messageType = "alert-success";
+            _showForm = false;
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DeleteRecord(long dataId)
+    {
+        try
+        {
+            var userId = Session.CurrentUser?.UserId;
+            await CrudService.SoftDeleteAsync(TableId, dataId, userId);
+            _message = "تم حذف السجل بنجاح (Soft Delete)";
+            _messageType = "alert-success";
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _message = $"خطأ في الحذف: {ex.Message}";
+            _messageType = "alert-danger";
+        }
+    }
+}

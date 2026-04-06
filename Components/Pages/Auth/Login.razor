@@ -1,0 +1,161 @@
+@page "/login"
+@page "/"
+@layout BlazorERP.Components.Layout.MainLayout
+@inject BlazorERP.Services.AuthService AuthService
+@inject BlazorERP.Services.SessionService Session
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+
+@if (Session.IsAuthenticated)
+{
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-12">
+                <h2 class="mb-4"><i class="bi bi-house me-2"></i>لوحة التحكم</h2>
+                <div class="row g-4">
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <i class="bi bi-people display-4 text-primary"></i>
+                                <h5 class="mt-3">العملاء</h5>
+                                <a href="/table/1" class="btn btn-outline-primary btn-sm mt-2">عرض</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <i class="bi bi-box-seam display-4 text-success"></i>
+                                <h5 class="mt-3">المنتجات</h5>
+                                <a href="/table/2" class="btn btn-outline-success btn-sm mt-2">عرض</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <i class="bi bi-cart display-4 text-warning"></i>
+                                <h5 class="mt-3">الطلبات</h5>
+                                <a href="/table/3" class="btn btn-outline-warning btn-sm mt-2">عرض</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body text-center">
+                                <i class="bi bi-person-badge display-4 text-info"></i>
+                                <h5 class="mt-3">الموظفين</h5>
+                                <a href="/table/4" class="btn btn-outline-info btn-sm mt-2">عرض</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row mt-4">
+                    <div class="col-12">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-body">
+                                <h5><i class="bi bi-info-circle me-2"></i>حول النظام</h5>
+                                <p class="text-muted mb-0">
+                                    BlazorERP هو نظام ERP مصغر مبني بتقنية Blazor Server مع ADO.NET كلاسيكي.
+                                    يعتمد على تخزين تعريف الجداول والحقول في قاعدة البيانات لتوليد الشاشات ديناميكياً
+                                    بدون كتابة كود جديد — مشابه لأنظمة مثل Odoo و Dynamics و XAF.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="container-fluid vh-100 d-flex align-items-center justify-content-center bg-light">
+        <div class="card shadow-lg border-0" style="width: 420px;">
+            <div class="card-body p-5">
+                <div class="text-center mb-4">
+                    <i class="bi bi-grid-3x3-gap-fill display-3 text-primary"></i>
+                    <h3 class="mt-2 fw-bold">BlazorERP</h3>
+                    <p class="text-muted">نظام إدارة المؤسسات</p>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_errorMessage))
+                {
+                    <div class="alert alert-danger py-2">
+                        <i class="bi bi-exclamation-triangle me-1"></i>@_errorMessage
+                    </div>
+                }
+
+                <div>
+                    <div class="mb-3">
+                        <label class="form-label">اسم المستخدم</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-person"></i></span>
+                            <input @bind="_username" class="form-control" placeholder="admin" />
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label">كلمة المرور</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                            <input @bind="_password" type="password" class="form-control" placeholder="******" />
+                        </div>
+                    </div>
+                    <button class="btn btn-primary w-100 py-2" @onclick="HandleLogin" disabled="@_isLoading">
+                        @if (_isLoading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        <i class="bi bi-box-arrow-in-right me-1"></i>تسجيل الدخول
+                    </button>
+                </div>
+
+                <div class="mt-3 text-center">
+                    <small class="text-muted">المستخدم: admin | كلمة المرور: admin123</small>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _username = string.Empty;
+    private string _password = string.Empty;
+    private string? _errorMessage;
+    private bool _isLoading;
+
+    private async Task HandleLogin()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_username) || string.IsNullOrWhiteSpace(_password))
+            {
+                _errorMessage = "يرجى إدخال اسم المستخدم وكلمة المرور";
+                return;
+            }
+
+            var user = await AuthService.LoginAsync(_username, _password);
+            if (user != null)
+            {
+                Session.SetUser(user);
+                StateHasChanged();
+            }
+            else
+            {
+                _errorMessage = "اسم المستخدم أو كلمة المرور غير صحيحة";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"خطأ في الاتصال: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}
