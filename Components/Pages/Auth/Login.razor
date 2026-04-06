@@ -142,7 +142,7 @@ else
             if (user != null)
             {
                 Session.SetUser(user);
-                Navigation.NavigateTo("/", forceLoad: true);
+                StateHasChanged();
             }
             else
             {

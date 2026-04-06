@@ -42,11 +42,12 @@ public class CrudService
             UpdatedBy = r.IsDBNull(6) ? null : r.GetInt32(6)
         }, new SqlParameter("@TableId", tableId));
 
-        // Load values for all records
+        // Load values for all records using parameterized query
         if (records.Count > 0)
         {
             var dataIds = records.Select(r => r.DataId).ToList();
-            var inClause = string.Join(",", dataIds);
+            var paramNames = dataIds.Select((_, i) => $"@did{i}").ToList();
+            var inClause = string.Join(",", paramNames);
 
             var valuesSql = $@"
                 SELECT dv.DataId, f.FieldName, dv.FieldValue
@@ -54,12 +55,14 @@ public class CrudService
                 INNER JOIN sys_Fields f ON f.FieldId = dv.FieldId
                 WHERE dv.DataId IN ({inClause})";
 
+            var sqlParams = dataIds.Select((id, i) => new SqlParameter($"@did{i}", id)).ToArray();
+
             var values = await _db.ExecuteReaderAsync(valuesSql, r => new
             {
                 DataId = r.GetInt64(0),
                 FieldName = r.GetString(1),
                 FieldValue = r.IsDBNull(2) ? null : r.GetString(2)
-            });
+            }, sqlParams);
 
             var lookup = values.GroupBy(v => v.DataId)
                 .ToDictionary(g => g.Key, g => g.ToDictionary(v => v.FieldName, v => v.FieldValue));

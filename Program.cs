@@ -25,6 +25,13 @@ builder.Services.AddScoped<SessionService>();
 
 var app = builder.Build();
 
+// Ensure admin password hash is correct on startup
+using (var scope = app.Services.CreateScope())
+{
+    var authService = scope.ServiceProvider.GetRequiredService<AuthService>();
+    try { await authService.EnsureAdminPasswordAsync(); } catch { /* DB may not be ready yet */ }
+}
+
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {

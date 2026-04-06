@@ -122,7 +122,8 @@ else
     private void Logout()
     {
         Session.Logout();
-        Navigation.NavigateTo("/login", forceLoad: true);
+        _menuItems = null;
+        StateHasChanged();
     }
 
     public void Dispose()
